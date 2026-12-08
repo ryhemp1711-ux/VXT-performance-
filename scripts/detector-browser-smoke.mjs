@@ -33,4 +33,29 @@ try{
  const ids=positive.map(f=>{const candidates=f.tracks.filter(t=>t.status==='observed');assert.equal(candidates.length,1,'Expected exactly one observed person');return candidates[0].id;});
  assert.ok(ids.every(id=>id===ids[0]),'Identity changed during controlled translation');
 
+ const multiple=await page.evaluate(async()=>{
+  const image=new Image();image.src='./vendor/validation/astronaut.png';await image.decode();
+  const c=document.createElement('canvas');c.width=1024;c.height=640;const ctx=c.getContext('2d');
+  const detector=window.VXTDetectionV2.createDetector(),tracker=window.VXTDetectionV2.createTracker();
+  const frames=[];
+  for(let i=0;i<4;i++){
+   ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);
+   ctx.drawImage(image,32+i*16,96,400,400);
+   ctx.save();ctx.translate(992-i*16,96);ctx.scale(-1,1);ctx.drawImage(image,0,0,400,400);ctx.restore();
+   const start=performance.now(),detections=await detector.detect(c,{deep:false});
+   const tracks=tracker.update(detections,i*.2);frames.push({detections,tracks,ms:performance.now()-start});
+  }
+  return frames;
+ });
+ console.log('Multiple fixture results: '+JSON.stringify(multiple));
+ assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
+ let initial;
+ for(const frame of multiple){
+  const observed=frame.tracks.filter(t=>t.status==='observed').sort((a,b)=>a.box.x-b.box.x);
+  assert.equal(frame.detections.length,2,'Expected two person detections');
+  assert.equal(observed.length,2,'Expected two observed tracks');
+  assert.ok(observed[0].box.x+observed[0].box.width/2<.5&&observed[1].box.x+observed[1].box.width/2>.5,'Expected a person on each side');
+  const ids=observed.map(t=>t.id);assert.notEqual(ids[0],ids[1]);
+  if(!initial)initial=ids;else assert.deepEqual(ids,initial,'Identity changed during separated motion');
+ }
 }finally{await browser.close();}
