@@ -88,4 +88,31 @@ try{
   if(i!==2)assert.ok(target.box.x+target.box.width/2<.5,'Reacquired target must be on left');
  }
  assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
+ const crossing=await page.evaluate(async()=>{
+  const image=new Image();image.src='./vendor/validation/astronaut.png';await image.decode();
+  const c=document.createElement('canvas');c.width=1024;c.height=768;const ctx=c.getContext('2d');
+  const detector=window.VXTDetectionV2.createDetector(),tracker=window.VXTDetectionV2.createTracker();
+  const frames=[];
+  for(let i=0;i<9;i++){
+   ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);
+   ctx.drawImage(image,48+i*64,24,320,320);
+   ctx.save();ctx.translate(976-i*64,416);ctx.scale(-1,1);ctx.drawImage(image,0,0,320,320);ctx.restore();
+   const start=performance.now(),detections=await detector.detect(c,{deep:false});
+   const tracks=tracker.update(detections,i*.2);frames.push({detections,tracks,ms:performance.now()-start});
+  }
+  return frames;
+ });
+ console.log('Crossing fixture results: '+JSON.stringify(crossing));
+ let crossingIds;const centers=[];
+ for(const f of crossing){
+  const observed=f.tracks.filter(t=>t.status==='observed').sort((a,b)=>a.box.y-b.box.y);
+  assert.equal(f.detections.length,2,'Expected two people during projected crossing');
+  assert.equal(observed.length,2,'Expected two observed tracks');
+  assert.ok(observed[0].box.y+observed[0].box.height/2<.5&&observed[1].box.y+observed[1].box.height/2>.5,'Expected separate vertical lanes');
+  const ids=observed.map(t=>t.id);
+  if(!crossingIds)crossingIds=ids;else assert.deepEqual(ids,crossingIds,'Identity changed during projected crossing');
+  centers.push(observed.map(t=>t.box.x+t.box.width/2));
+ }
+ assert.ok(centers[0][0]<centers[0][1]&&centers.at(-1)[0]>centers.at(-1)[1],'People must exchange horizontal order');
+ assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
 }finally{await browser.close();}
