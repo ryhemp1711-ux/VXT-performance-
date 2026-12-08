@@ -27,3 +27,20 @@ test('crop contains the detected box at image edges across orientations',()=>{
  }
 });
 test('rejects non-increasing timestamps',()=>{const t=createTracker();t.update([],1);assert.throws(()=>t.update([],1));});
+
+const {scanTiles,suppress,appearanceDistance}=require('../preview/biomechanics/athlete-detection-v2.js');
+test('tiles cover entire image in portrait and landscape',()=>{
+ for(const [w,h] of [[1920,1080],[1080,1920]]){
+ const tiles=scanTiles(w,h);
+ for(let x=0;x<=10;x++)for(let y=0;y<=10;y++)assert.ok(tiles.some(t=>x/10>=t.x-1e-8&&x/10<=t.x+t.width+1e-8&&y/10>=t.y-1e-8&&y/10<=t.y+t.height+1e-8));
+ }
+});
+test('duplicate detections retain higher confidence',()=>{assert.deepEqual(suppress([b(.1,.1),{...b(.1,.1),score:.95},b(.7,.7)]).map(x=>x.score),[.95,.9]);});
+test('appearance distinguishes otherwise ambiguous matches',()=>{
+ const a=Array(64).fill(0),z=Array(64).fill(0);a[0]=1;z[63]=1;
+ assert.equal(appearanceDistance(a,z),1);assert.equal(appearanceDistance(a,a),0);
+ const t=createTracker();const first=t.update([{...b(.3,.3),appearance:a},{...b(.4,.3),appearance:z}],0);
+ const next=t.update([{...b(.35,.3),appearance:z}],.1);
+ assert.equal(next.find(x=>x.id===first[1].id).status,'observed');
+ assert.equal(next.find(x=>x.id===first[0].id).status,'lost');
+});
