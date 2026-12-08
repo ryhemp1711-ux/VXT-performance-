@@ -44,3 +44,16 @@ test('appearance distinguishes otherwise ambiguous matches',()=>{
  assert.equal(next.find(x=>x.id===first[1].id).status,'observed');
  assert.equal(next.find(x=>x.id===first[0].id).status,'lost');
 });
+
+const {estimateMotion,shouldDeepScan}=require('../preview/biomechanics/athlete-detection-v2.js');
+test('camera translation preserves track identity',()=>{
+ const t=createTracker(),id=t.update([b(.1,.2)],0)[0].id;
+ const r=t.update([b(.4,.2)],.1,{x:.3,y:0});assert.equal(r[0].id,id);assert.equal(r[0].status,'observed');
+});
+test('motion estimation recovers synthetic translation and rejects blank frames',()=>{
+ const width=64,height=48,data=Float32Array.from({length:width*height},(_,i)=>(i*73+Math.floor(i/width)*19+i*i*13)%251);
+ const shifted=new Float32Array(data.length);for(let y=0;y<height-2;y++)for(let x=0;x<width-3;x++)shifted[(y+2)*width+x+3]=data[y*width+x];
+ const m=estimateMotion({width,height,data},{width,height,data:shifted});assert.equal(m.reliable,true);assert.equal(m.x,3/width);assert.equal(m.y,2/height);
+ const blank={width,height,data:new Float32Array(data.length)};assert.equal(estimateMotion(blank,blank).reliable,false);
+});
+test('deep scan schedule includes first frame and lost targets',()=>{assert.equal(shouldDeepScan(0,true),true);assert.equal(shouldDeepScan(1,true),false);assert.equal(shouldDeepScan(5,true),true);assert.equal(shouldDeepScan(1,false),true);});
