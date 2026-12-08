@@ -262,7 +262,7 @@
  async function trackPickedAthleteV2(point){
  if(busy)return;
  const start=video.currentTime,markedEnd=Number(document.getElementById('video-end').value),end=Math.min(video.duration-.04,start+10,markedEnd>start?markedEnd:video.duration);
- if(end-start<.2){closeBox();status('Choose an earlier frame.');return;}
+ if(end-start<.2-1e-9){closeBox();status('Choose an earlier frame.');return;}
  reset();changed();busy=true;lock(true);$('run').disabled=true;$('cancel').disabled=false;const token=generation;
  try{
  await import(detectionModuleURL);if(token!==generation)return;
