@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById('bio-'+id),video=document.getElementById('video-player'),B=VXTBiomechanics;
- const detectionModuleURL=new URL('athlete-detection-v2.js',document.currentScript.src).href;
+ const detectionModuleURL='./athlete-detection-v2.js';
  let pickingAthlete=false;
  let snapshots=[],originalFrames=new Map(),displayed=null;
  let analysis=null,generation=0,previewSerial=0,busy=false,areaPreview=false;
