@@ -277,3 +277,12 @@ test('experimental model failure is reported and unlocks controls',async()=>{
  const e=editor(realGray,v2Fixture(()=>{throw Error('fixture model failure');}));await pickV2(e);
  assert.match(e.el('bio-status').textContent,/fixture model failure/);assert.equal(e.el('bio-run').disabled,false);
 });
+
+test('experimental minimum duration accepts exactly 200 ms but rejects shorter segments',async()=>{
+ for(const [end,expected] of [['1.2',true],['1.199',false]]){
+  let calls=0;const e=editor(realGray,v2Fixture(()=>{calls++;return [person()];}));
+  e.el('video-end').value=end;await pickV2(e);
+  if(expected){assert.ok(calls>=2);assert.match(e.el('bio-status').textContent,/Tracking complete/);}
+  else{assert.equal(calls,0);assert.match(e.el('bio-status').textContent,/Choose an earlier frame/);}
+ }
+});
