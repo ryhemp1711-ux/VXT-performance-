@@ -205,16 +205,7 @@
  for(const event of ['timeupdate','seeked','loadeddata'])video.addEventListener(event,drawAreaPreview);
  for(const id of ['zoom','center-x','center-y'])$(id).addEventListener('input',()=>{selectedCrop=null;reset();describeCrop();changed();});
  $('model').addEventListener('change',()=>{reset({keepPath:true});changed();});
- $('auto').addEventListener('click',async()=>{
- if(busy)return;
- try{if(!video.getAttribute('src')||video.readyState<2||video.seeking)throw Error('Load a playable video first.');
- const start=Number(document.getElementById('video-start').value);
- if(!Number.isFinite(start)||start<0||start>=video.duration)throw Error('Mark a valid start.');
- video.pause();const token=generation;await seek(start,token);if(token!==generation)return;
- $('pick-athlete').click();
- status('Tap the athlete to lock their identity. The new detector estimates body size automatically.');
- }catch(e){status(e.message);}
- });
+ $('auto').addEventListener('click',autoFind);
  $('run').addEventListener('click',run);$('cancel').addEventListener('click',()=>{cancel();status('Analysis canceled.');});
  $('remove').addEventListener('click',()=>{reset();changed();});$('frames').addEventListener('change',preview);$('preview').addEventListener('click',preview);
  $('edit-joints').addEventListener('change',()=>{canvas.style.touchAction=$('edit-joints').checked?'none':'auto';});
@@ -249,9 +240,26 @@
  function drawBox(end){boxCtx.drawImage(video,0,0,boxCanvas.width,boxCanvas.height);if(boxStart&&end){boxCtx.strokeStyle='#29ffc6';boxCtx.lineWidth=Math.max(2,boxCanvas.width/250);boxCtx.strokeRect(boxStart.x*boxCanvas.width,boxStart.y*boxCanvas.height,(end.x-boxStart.x)*boxCanvas.width,(end.y-boxStart.y)*boxCanvas.height);}}
  $('pick-athlete').addEventListener('click',()=>{try{
   if(busy||!video.getAttribute('src')||video.readyState<2||video.seeking)throw Error('Load a video and pause where the athlete is fully visible.');
-  video.pause();closeBox();boxCanvas.width=video.videoWidth;boxCanvas.height=video.videoHeight;drawBox();$('box-editor').hidden=false;pickingAthlete=true;$('box-editor').closest('details').open=true;status('Tap inside the athlete’s body. Detection estimates size automatically.');
+  video.pause();closeBox();boxCanvas.width=video.videoWidth;boxCanvas.height=video.videoHeight;drawBox();$('box-editor').hidden=false;pickingAthlete=true;$('box-editor').closest('details').open=true;status(window.VXTDetectionV2Enabled===true?'Tap inside the athlete’s body. Detection estimates size automatically.':'Tap the athlete’s chest. The crop will follow from this frame for up to 3 seconds.');
  }catch(e){status(e.message);}});
+ async function trackPickedAthleteLegacy(point){
+  if(busy)return;const start=video.currentTime,end=Math.min(start+3,video.duration-.04);if(end-start<.2){closeBox();status('Choose a frame earlier in the video.');return;}
+  const heightFraction=Number($('athlete-size').value)/100;if(!Number.isFinite(heightFraction)||heightFraction<.06||heightFraction>.5){closeBox();status('Choose an athlete height between 6% and 50%.');return;}reset();changed();busy=true;lock(true);$('run').disabled=true;$('cancel').disabled=false;const token=generation;
+  try{
+   const scale=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight)),w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale),capture=document.createElement('canvas');capture.width=w;capture.height=h;const cx=capture.getContext('2d',{willReadFrequently:true}),T=VXTAthleteTracker;
+   const get=()=>{cx.drawImage(video,0,0,w,h);return T.gray(cx.getImageData(0,0,w,h));};await seek(start,token);if(token!==generation)return;
+   let tracker=T.seed(get(),point.x*w,point.y*h,heightFraction*h),path=[{...T.crop(tracker,w,h),time:start}],stopped='';const count=Math.ceil((end-start)*15);
+   for(let i=1;i<=count;i++){const time=start+(end-start)*i/count;await seek(time,token);if(token!==generation)return;const result=T.step(get(),tracker);if(token!==generation)return;if(!result.ok){stopped=result.reason;break;}tracker=result.state;path.push({...T.crop(tracker,w,h),time});status(`Following selected athlete · ${i}/${count} frames…`);await new Promise(resolve=>setTimeout(resolve,0));if(token!==generation)return;}
+   if(path.length<4)throw Error('Could not follow the selected athlete. Try a clearer starting frame or advanced crop controls.');
+   guidedPath=path;selectedCrop=B.unionCrop(path,0,0);document.getElementById('video-start').value=String(start);document.getElementById('video-end').value=String(path.at(-1).time);busy=false;lock(false);$('run').disabled=false;$('cancel').disabled=true;describeCrop();changed();await seek(start,token);if(token!==generation)return;areaPreview=true;drawAreaPreview();
+   status((stopped?'Tracking stopped: '+stopped+' The segment ends at '+path.at(-1).time.toFixed(2)+' s. ':'Suggested moving crop ready. ')+'Play the segment to check it follows your athlete, then Analyze marked segment. Appearance matching does not verify identity or joint accuracy.');
+  }catch(e){if(token!==generation)return;cancel();status(e.message);}
+ }
  async function trackPickedAthlete(point){
+ if(window.VXTDetectionV2Enabled===true)return trackPickedAthleteV2(point);
+ return trackPickedAthleteLegacy(point);
+ }
+ async function trackPickedAthleteV2(point){
  if(busy)return;
  const start=video.currentTime,markedEnd=Number(document.getElementById('video-end').value),end=Math.min(video.duration-.04,start+10,markedEnd>start?markedEnd:video.duration);
  if(end-start<.2){closeBox();status('Choose an earlier frame.');return;}
