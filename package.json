@@ -1,1 +1,15 @@
-{"name":"vxt-performance","version":"0.1.0","private":true,"description":"Local-first sprint prediction and athlete tracking","scripts":{"test":"node --test tests/*.test.cjs","start":"python3 -m http.server 8000"},"engines":{"node":">=22"}}
+{
+  "name": "vxt-performance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first sprint prediction and athlete tracking",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "start": "python3 -m http.server 8000",
+    "prepare:detector": "node scripts/prepare-detector.mjs",
+    "verify:detector": "node scripts/prepare-detector.mjs --verify"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
