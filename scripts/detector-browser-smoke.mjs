@@ -115,4 +115,28 @@ try{
  }
  assert.ok(centers[0][0]<centers[0][1]&&centers.at(-1)[0]>centers.at(-1)[1],'People must exchange horizontal order');
  assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
+ const robustness=await page.evaluate(async()=>{
+ const image=new Image();image.src='./vendor/validation/astronaut.png';await image.decode();
+ const c=document.createElement('canvas');c.width=1280;c.height=720;const ctx=c.getContext('2d');
+ const detector=window.VXTDetectionV2.createDetector();const results=[];
+ for(const size of [320,160,96,64]){
+  ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,720,240,size,size);
+  for(const deep of [false,true]){const start=performance.now(),detections=await detector.detect(c,{deep});results.push({size,deep,ms:performance.now()-start,detections});}
+ }
+ const tracker=window.VXTDetectionV2.createTracker();const camera=[];
+ for(let i=0;i<4;i++){
+  const size=320+i*16;ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,320+i*32,160,size,size);
+  const start=performance.now(),detections=await detector.detect(c,{deep:false});const tracks=tracker.update(detections,i*.2,{x:i?32/1280:0,y:0});camera.push({detections,tracks,ms:performance.now()-start});
+ }
+ return {results,camera};
+ });
+ console.log('Robustness fixture results: '+JSON.stringify(robustness));
+ assert.equal(blocked.length,0,'Unexpected external requests');
+ const ids=robustness.camera.map(f=>{const observed=f.tracks.filter(t=>t.status==='observed');assert.equal(observed.length,1);return observed[0].id;});
+ assert.ok(ids.every(id=>id===ids[0]),'Identity changed during translation and scale change');
+ for(const size of [320,160,96,64]){
+ const f=robustness.results.find(r=>r.size===size&&r.deep);
+ assert.equal(f.detections.length,1,'Expected one person at fixture size '+size);
+ const b=f.detections[0];assert.ok(b.x+b.width/2>=720/1280&&b.x+b.width/2<=(720+size)/1280&&b.y+b.height/2>=240/720&&b.y+b.height/2<=(240+size)/720,'Detection outside fixture');
+ }
 }finally{await browser.close();}
