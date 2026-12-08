@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VXT detector validation</title>
+<style>body{font:16px system-ui;max-width:900px;margin:24px auto;padding:0 16px;background:#101820;color:#eee}canvas,video{max-width:100%;height:auto}button,input{margin:8px}pre{white-space:pre-wrap}canvas{cursor:crosshair}</style>
+<h1>VXT Detection 2.0 validation</h1><p>Local video only. Load a clip, seek to the start, then select the target on the canvas. Run records every sampled detection and track; no accuracy claims without independent annotations.</p>
+<input id="file" type="file" accept="video/*"><video id="video" controls muted playsinline></video><div><button id="frame">Show current frame</button><button id="run">Run validation</button><button id="stop">Stop</button><button id="export" disabled>Export JSON</button></div><canvas id="view"></canvas><pre id="status" role="status"></pre>
+<script src="athlete-tracker.js"></script><script src="athlete-detection-v2.js"></script>
+<script>
+const $=id=>document.getElementById(id),v=$('video'),c=$('view'),ctx=c.getContext('2d'),T=window.VXTDetectionV2;
+const source=document.createElement('canvas'),small=document.createElement('canvas');let point=null,report=null,busy=false,cancel=false,url=null;
+function show(){c.width=v.videoWidth;c.height=v.videoHeight;ctx.drawImage(v,0,0);point=null;}
+$('file').onchange=()=>{if(busy)return;if(url)URL.revokeObjectURL(url);const f=$('file').files[0];if(!f)return;url=URL.createObjectURL(f);v.src=url;report=null;$('export').disabled=true;};
+v.onloadeddata=show;$('frame').onclick=()=>{if(!busy){v.pause();show();}};
+c.onclick=e=>{if(busy||!c.width)return;const r=c.getBoundingClientRect();point={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};$('status').textContent='Target selected at '+v.currentTime.toFixed(3)+' s';};
+$('stop').onclick=()=>{cancel=true;};
+function seek(t){if(Math.abs(v.currentTime-t)<.00001&&!v.seeking)return Promise.resolve();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{v.removeEventListener('seeked',done);reject(Error('Seek timeout'));},5000);function done(){clearTimeout(timer);resolve();}v.addEventListener('seeked',done,{once:true});v.currentTime=t;});}
+$('run').onclick=async()=>{if(busy||!point||v.readyState<2)return;busy=true;cancel=false;v.pause();v.controls=false;$('file').disabled=true;$('export').disabled=true;const start=v.currentTime,end=Math.min(v.duration-.04,start+10),count=Math.ceil((end-start)*5);report={version:1,file:$('file').files[0]?.name,width:v.videoWidth,height:v.videoHeight,start,end,samplingHz:5,frames:[],status:'running'};
+try{if(count<1)throw Error('Choose an earlier frame');source.width=v.videoWidth;source.height=v.videoHeight;small.width=96;small.height=Math.max(24,Math.round(96*source.height/source.width));const sc=source.getContext('2d'),gc=small.getContext('2d'),det=T.createDetector(),tracker=T.createTracker();let previous=null,excluded=[],target=null,observed=false;
+for(let i=0;i<=count&&!cancel;i++){const time=start+(end-start)*i/count;await seek(time);if(cancel)break;sc.drawImage(v,0,0);gc.drawImage(source,0,0,small.width,small.height);const gray=VXTAthleteTracker.gray(gc.getImageData(0,0,small.width,small.height)),motion=T.estimateMotion(previous,gray,excluded),deep=T.shouldDeepScan(i,observed),before=performance.now(),detections=await det.detect(source,{deep});if(cancel)break;const tracks=tracker.update(detections,time,motion),ms=performance.now()-before;previous=gray;excluded=detections;
+if(i===0){const hits=tracks.filter(t=>point.x>=t.box.x&&point.x<=t.box.x+t.box.width&&point.y>=t.box.y&&point.y<=t.box.y+t.box.height);if(hits.length===1)target=hits[0].id;}
+const selected=tracks.find(t=>t.id===target);observed=selected?.status==='observed';report.frames.push({time,deep,ms,motion,detections,tracks,target,observed});ctx.drawImage(source,0,0);for(const t of tracks){if(t.status!=='observed')continue;const b=t.box;ctx.strokeStyle=t.id===target?'#00ff99':'#ffcc55';ctx.lineWidth=3;ctx.strokeRect(b.x*c.width,b.y*c.height,b.width*c.width,b.height*c.height);ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(t.id),b.x*c.width,b.y*c.height);}
+$('status').textContent='Sample '+(i+1)+' / '+(count+1)+' | target '+target+' | '+Math.round(ms)+' ms';if(target===null){report.status='ambiguous initial selection';break;}await new Promise(r=>setTimeout(r,0));}
+if(report.status==='running')report.status=cancel?'canceled':'complete';
+}catch(e){report.status='error';report.error=e.message;$('status').textContent=e.message;}finally{busy=false;v.controls=true;$('file').disabled=false;$('export').disabled=false;$('status').textContent+=' | '+report.status+' | '+report.frames.length+' samples';}};
+$('export').onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='vxt-validation.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+</script></html>
