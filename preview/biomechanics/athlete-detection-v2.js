@@ -3,7 +3,7 @@
 // Independent person detector. Coordinates are normalized to the original image.
 function createDetector({multiScale=true}={}){
  let modelPromise;
- return {async detect(canvas){
+ return {async detect(canvas,{deep=multiScale}={}){
  if(!modelPromise)modelPromise=(async()=>{
  const {FilesetResolver,ObjectDetector}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');
  const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
@@ -16,7 +16,7 @@ function createDetector({multiScale=true}={}){
  return r>x&&bottom>y?[{x:tile.x+x*tile.width,y:tile.y+y*tile.height,width:(r-x)*tile.width,height:(bottom-y)*tile.height,score:d.categories[0].score}]:[];
  });
  const candidates=scan(canvas,{x:0,y:0,width:1,height:1});
- if(multiScale){const tileCanvas=document.createElement('canvas');for(const tile of scanTiles(w,h)){tileCanvas.width=Math.round(tile.width*w);tileCanvas.height=Math.round(tile.height*h);if(!tileCanvas.width||!tileCanvas.height)continue;tileCanvas.getContext('2d').drawImage(canvas,tile.x*w,tile.y*h,tile.width*w,tile.height*h,0,0,tileCanvas.width,tileCanvas.height);candidates.push(...scan(tileCanvas,tile));}}
+ if(deep){const tileCanvas=document.createElement('canvas');for(const tile of scanTiles(w,h)){tileCanvas.width=Math.round(tile.width*w);tileCanvas.height=Math.round(tile.height*h);if(!tileCanvas.width||!tileCanvas.height)continue;tileCanvas.getContext('2d').drawImage(canvas,tile.x*w,tile.y*h,tile.width*w,tile.height*h,0,0,tileCanvas.width,tileCanvas.height);candidates.push(...scan(tileCanvas,tile));}}
  const ctx=canvas.getContext('2d',{willReadFrequently:true});return suppress(candidates).map(b=>({...b,appearance:signature(ctx,w,h,b)}));
  }};
 }
@@ -28,9 +28,10 @@ function center(b){return [b.x+b.width/2,b.y+b.height/2];}
 function iou(a,b){const area=Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));return area/(a.width*a.height+b.width*b.height-area);}
 function createTracker({maxGap=.6,ambiguity=.12}={}){
  let tracks=[],nextId=1,lastTime=-Infinity;
- return {update(detections,time){
+ return {update(detections,time,motion={x:0,y:0}){
  if(!Number.isFinite(time)||time<=lastTime)throw Error('Tracking timestamps must increase.');
  lastTime=time;
+ if(Number.isFinite(motion.x)&&Number.isFinite(motion.y))for(const t of tracks){t.box={...t.box,x:t.box.x+motion.x,y:t.box.y+motion.y};}
  tracks=tracks.filter(t=>time-t.time<=maxGap);
  const boxes=detections.filter(b=>[b.x,b.y,b.width,b.height,b.score].every(Number.isFinite)&&b.width>0&&b.height>0&&b.x>=0&&b.y>=0&&b.x+b.width<=1.000001&&b.y+b.height<=1.000001);
  const pairs=[];
@@ -50,9 +51,27 @@ function createTracker({maxGap=.6,ambiguity=.12}={}){
  return tracks.map(t=>({id:t.id,box:{...t.box},status:matched.has(t.id)?'observed':'lost',lastSeen:t.time}));
  }};
 }
+// Estimate global translation from a downsampled grayscale image, excluding people.
+// Reject weak or ambiguous matches rather than compensating on unreliable evidence.
+function estimateMotion(previous,current,excluded=[]){
+ if(!previous||previous.width!==current.width||previous.height!==current.height)return {x:0,y:0,reliable:false};
+ const w=current.width,h=current.height,a=previous.data,b=current.data, scores=[];
+ for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){
+ let error=0,n=0,texture=0;
+ for(let y=8;y<h-8;y+=3)for(let x=8;x<w-8;x+=3){
+ if(excluded.some(q=>x/w>=q.x&&x/w<=q.x+q.width&&y/h>=q.y&&y/h<=q.y+q.height))continue;
+ const i=y*w+x,j=(y+dy)*w+x+dx;error+=Math.abs(a[i]-b[j]);texture+=Math.abs(a[i]-a[i+1]);n++;
+ }
+ if(n>=30&&texture/n>3)scores.push({dx,dy,error:error/n});
+ }
+ scores.sort((a,b)=>a.error-b.error);const best=scores[0],second=scores[1];
+ if(!best||!second||best.error>25||second.error-best.error<1)return {x:0,y:0,reliable:false};
+ return {x:best.dx/w,y:best.dy/h,reliable:true};
+}
+function shouldDeepScan(index,observed,interval=5){return index%interval===0||!observed;}
 function crop(box,width,height,padding=1.5){
  const size=Math.min(Math.max(width,height),Math.max(box.width*width,box.height*height)*padding),w=Math.min(width,size),h=Math.min(height,size),[cx,cy]=center(box);
  return {x:Math.max(0,Math.min(width-w,cx*width-w/2))/width,y:Math.max(0,Math.min(height-h,cy*height-h/2))/height,width:w/width,height:h/height};
 }
-const api={createDetector,createTracker,crop,scanTiles,suppress,appearanceDistance};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.VXTDetectionV2=api;
+const api={createDetector,createTracker,crop,scanTiles,suppress,appearanceDistance,estimateMotion,shouldDeepScan};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.VXTDetectionV2=api;
 })(globalThis);
