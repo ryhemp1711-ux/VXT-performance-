@@ -18,4 +18,19 @@ try{
  assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
  assert.equal(result.first.length+result.second.length,0,'Blank image should contain no people');
  console.log(JSON.stringify(result));
+ const positive=await page.evaluate(async()=>{
+  const image=new Image();image.src='./vendor/validation/astronaut.png';await image.decode();
+  const c=document.createElement('canvas');c.width=768;c.height=640;const ctx=c.getContext('2d');
+  const detector=window.VXTDetectionV2.createDetector(),tracker=window.VXTDetectionV2.createTracker();
+  const frames=[];
+  for(let i=0;i<3;i++){ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,64+i*24,64,512,512);
+   const start=performance.now(),detections=await detector.detect(c,{deep:false});const ms=performance.now()-start;
+   const tracks=tracker.update(detections,i*.2);frames.push({detections,tracks,ms});}
+  return frames;
+ });
+ assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
+ console.log('Positive fixture results: '+JSON.stringify(positive));
+ const ids=positive.map(f=>{const candidates=f.tracks.filter(t=>t.status==='observed');assert.equal(candidates.length,1,'Expected exactly one observed person');return candidates[0].id;});
+ assert.ok(ids.every(id=>id===ids[0]),'Identity changed during controlled translation');
+
 }finally{await browser.close();}
