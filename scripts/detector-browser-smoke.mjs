@@ -58,4 +58,34 @@ try{
   const ids=observed.map(t=>t.id);assert.notEqual(ids[0],ids[1]);
   if(!initial)initial=ids;else assert.deepEqual(ids,initial,'Identity changed during separated motion');
  }
+ const occlusion=await page.evaluate(async()=>{
+  const image=new Image();image.src='./vendor/validation/astronaut.png';await image.decode();
+  const c=document.createElement('canvas');c.width=1024;c.height=640;const ctx=c.getContext('2d');
+  const detector=window.VXTDetectionV2.createDetector(),tracker=window.VXTDetectionV2.createTracker();
+  const frames=[];
+  for(let i=0;i<5;i++){
+   ctx.fillStyle='#ddd';ctx.fillRect(0,0,c.width,c.height);
+   if(i!==2)ctx.drawImage(image,32+i*12,96,400,400);
+   ctx.save();ctx.translate(992-i*12,96);ctx.scale(-1,1);ctx.drawImage(image,0,0,400,400);ctx.restore();
+   const start=performance.now(),detections=await detector.detect(c,{deep:false});
+   const tracks=tracker.update(detections,i*.2);frames.push({detections,tracks,ms:performance.now()-start});
+  }
+  return frames;
+ });
+ console.log('Occlusion fixture results: '+JSON.stringify(occlusion));
+ const initialTracks=occlusion[0].tracks.filter(t=>t.status==='observed').sort((a,b)=>a.box.x-b.box.x);
+ assert.equal(initialTracks.length,2);
+ const [targetId,otherId]=initialTracks.map(t=>t.id);
+ for(let i=0;i<occlusion.length;i++){
+  const f=occlusion[i],visible=f.tracks.filter(t=>t.status==='observed');
+  assert.equal(f.detections.length,i===2?1:2);
+  assert.equal(visible.length,i===2?1:2);
+  const other=visible.find(t=>t.id===otherId);
+  assert.ok(other&&other.box.x+other.box.width/2>.5,'Distractor identity must remain on right');
+  const target=f.tracks.find(t=>t.id===targetId);
+  assert.ok(target,'Target identity must be retained during short loss');
+  assert.equal(target.status,i===2?'lost':'observed');
+  if(i!==2)assert.ok(target.box.x+target.box.width/2<.5,'Reacquired target must be on left');
+ }
+ assert.equal(blocked.length,0,'Unexpected external requests: '+blocked.join(', '));
 }finally{await browser.close();}
