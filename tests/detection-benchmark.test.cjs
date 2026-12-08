@@ -1,0 +1,9 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+test('benchmark scores misses, false positives and target identity changes',async()=>{
+ const {score}=await import('../scripts/detection-benchmark.mjs');
+ const b={x:.1,y:.2,width:.2,height:.4},other={x:.7,y:.2,width:.2,height:.4};
+ const labels={targetId:'a',frames:[0,1,2].map(time=>({time,people:[{...b,id:'a'}]}))};
+ const report={status:'complete',frames:[{time:0,detections:[b,other],tracks:[{id:1,box:b,status:'observed'}],target:1,ms:10},{time:1,detections:[],tracks:[{id:1,box:b,status:'lost'}],target:1,ms:20},{time:2,detections:[b],tracks:[{id:2,box:b,status:'observed'}],target:1,ms:30}]};
+ const s=score(report,labels);assert.equal(s.tp,2);assert.equal(s.fp,1);assert.equal(s.fn,1);assert.equal(s.precision,2/3);assert.equal(s.recall,2/3);assert.equal(s.continuity,1/3);assert.equal(s.identitySwitches,1);assert.equal(s.p95Ms,30);
+ assert.throws(()=>score({...report,status:'canceled'},labels),/Incomplete/);
+});
