@@ -5,10 +5,10 @@ function createDetector({multiScale=true}={}){
  let modelPromise;
  return {async detect(canvas,{deep=multiScale}={}){
  if(!modelPromise)modelPromise=(async()=>{
- const {FilesetResolver,ObjectDetector}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');
- const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
- return ObjectDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float32/1/efficientdet_lite0.tflite',delegate:'CPU'},runningMode:'IMAGE',categoryAllowlist:['person'],scoreThreshold:.35,maxResults:30});
- })().catch(e=>{modelPromise=null;throw e;});
+ const {FilesetResolver,ObjectDetector}=await import('./vendor/mediapipe/vision_bundle.mjs');
+ const files=await FilesetResolver.forVisionTasks('./vendor/mediapipe/wasm');
+ return ObjectDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/mediapipe/efficientdet_lite0.tflite',delegate:'CPU'},runningMode:'IMAGE',categoryAllowlist:['person'],scoreThreshold:.35,maxResults:30});
+ })().catch(e=>{modelPromise=null;throw Error('Local detector assets unavailable or initialization failed. Run npm run prepare:detector before serving VXT. '+e.message);});
  const model=await modelPromise;
  const w=canvas.width,h=canvas.height;
  const scan=(input,tile)=>model.detect(input).detections.flatMap(d=>{
