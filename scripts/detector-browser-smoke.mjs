@@ -132,8 +132,8 @@ try{
  });
  console.log('Robustness fixture results: '+JSON.stringify(robustness));
  assert.equal(blocked.length,0,'Unexpected external requests');
- const ids=robustness.camera.map(f=>{const observed=f.tracks.filter(t=>t.status==='observed');assert.equal(observed.length,1);return observed[0].id;});
- assert.ok(ids.every(id=>id===ids[0]),'Identity changed during translation and scale change');
+ const cameraIds=robustness.camera.map(f=>{const observed=f.tracks.filter(t=>t.status==='observed');assert.equal(observed.length,1);return observed[0].id;});
+ assert.ok(cameraIds.every(id=>id===cameraIds[0]),'Identity changed during translation and scale change');
  for(const size of [320,160,96,64]){
  const f=robustness.results.find(r=>r.size===size&&r.deep);
  assert.equal(f.detections.length,1,'Expected one person at fixture size '+size);
