@@ -13,7 +13,7 @@ function createDetector({multiScale=true}={}){
  const w=canvas.width,h=canvas.height;
  const scan=(input,tile)=>model.detect(input).detections.flatMap(d=>{
  const b=d.boundingBox,x=Math.max(0,b.originX/input.width),y=Math.max(0,b.originY/input.height),r=Math.min(1,(b.originX+b.width)/input.width),bottom=Math.min(1,(b.originY+b.height)/input.height);
- return r>x&&bottom>y?[{x:tile.x+x*tile.width,y:tile.y+y*tile.height,width:(r-x)*tile.width,height:(bottom-y)*tile.height,score:d.categories[0].score}]:[];
+ return r>x&&bottom>y?[{x:tile.x+x*tile.width,y:tile.y+y*tile.height,width:(r-x)*tile.width,height:(bottom-y)*tile.height,score:d.categories[0].score,source:tile.width===1?'full':'tile',clipped:tile.width!==1&&(x<=.02||y<=.02||r>=.98||bottom>=.98)}]:[];
  });
  const candidates=scan(canvas,{x:0,y:0,width:1,height:1});
  if(deep){const tileCanvas=document.createElement('canvas');for(const tile of scanTiles(w,h)){tileCanvas.width=Math.round(tile.width*w);tileCanvas.height=Math.round(tile.height*h);if(!tileCanvas.width||!tileCanvas.height)continue;tileCanvas.getContext('2d').drawImage(canvas,tile.x*w,tile.y*h,tile.width*w,tile.height*h,0,0,tileCanvas.width,tileCanvas.height);candidates.push(...scan(tileCanvas,tile));}}
@@ -21,7 +21,22 @@ function createDetector({multiScale=true}={}){
  }};
 }
 function scanTiles(w,h){const out=[];for(const scale of [.6,.35]){if(Math.min(w,h)*scale<96)continue;const n=Math.ceil((1-scale)/(scale*.7))+1;for(let i=0;i<n;i++)for(let j=0;j<n;j++)out.push({x:i*(1-scale)/(n-1),y:j*(1-scale)/(n-1),width:scale,height:scale});}return out;}
-function suppress(boxes){const kept=[];for(const b of [...boxes].sort((a,b)=>b.score-a.score))if(!kept.some(k=>iou(k,b)>.5))kept.push(b);return kept;}
+// Prefer complete observations to tile-edge fragments; never merge on containment alone.
+function suppress(boxes){
+ const rank=b=>b.source==='full'?2:b.clipped?0:1;
+ const kept=[];
+ for(const b of [...boxes].sort((a,b)=>rank(b)-rank(a)||b.score-a.score)){
+  if(kept.some(k=>{
+   if(iou(k,b)>.5)return true;
+   if(b.source!=='tile'||!b.clipped||k.clipped)return false;
+   const overlap=Math.max(0,Math.min(k.x+k.width,b.x+b.width)-Math.max(k.x,b.x))*Math.max(0,Math.min(k.y+k.height,b.y+b.height)-Math.max(k.y,b.y));
+   const [kx,ky]=center(k),[bx,by]=center(b);
+   return overlap/(b.width*b.height)>=.85&&b.width*b.height<=.75*k.width*k.height&&Math.abs(kx-bx)<=.35*k.width&&Math.abs(ky-by)<=.5*k.height;
+  }))continue;
+  kept.push(b);
+ }
+ return kept;
+}
 function signature(ctx,w,h,b){const x=Math.floor((b.x+b.width*.25)*w),y=Math.floor((b.y+b.height*.2)*h),rw=Math.min(w-x,Math.floor(b.width*w*.5)),rh=Math.min(h-y,Math.floor(b.height*h*.5));if(rw<4||rh<4)return null;const d=ctx.getImageData(x,y,rw,rh).data,hist=Array(64).fill(0);for(let i=0;i<d.length;i+=4)hist[(d[i]>>6)*16+(d[i+1]>>6)*4+(d[i+2]>>6)]++;return hist.map(v=>v/(d.length/4));}
 function appearanceDistance(a,b){if(!a||!b||a.length!==64||b.length!==64)return null;return a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/2;}
 function center(b){return [b.x+b.width/2,b.y+b.height/2];}
