@@ -57,3 +57,18 @@ test('motion estimation recovers synthetic translation and rejects blank frames'
  const blank={width,height,data:new Float32Array(data.length)};assert.equal(estimateMotion(blank,blank).reliable,false);
 });
 test('deep scan schedule includes first frame and lost targets',()=>{assert.equal(shouldDeepScan(0,true),true);assert.equal(shouldDeepScan(1,true),false);assert.equal(shouldDeepScan(5,true),true);assert.equal(shouldDeepScan(1,false),true);});
+
+test('clipped tile fragments do not duplicate a full-frame person',()=>{
+ const full={...b(.3,.2,.2,.5),source:'full',score:.8};
+ const fragments=[{...b(.32,.21,.16,.19),source:'tile',clipped:true,score:.95},{...b(.34,.48,.12,.2),source:'tile',clipped:true,score:.91}];
+ assert.deepEqual(suppress([full,...fragments]),[full]);
+});
+test('separate full-frame people survive overlapping tile fragments',()=>{
+ const a={...b(.2,.2,.2,.5),source:'full'},z={...b(.34,.2,.2,.5),source:'full'};
+ const fragment={...b(.21,.22,.13,.18),source:'tile',clipped:true,score:.99};
+ assert.deepEqual(suppress([a,z,fragment]),[a,z]);
+});
+test('unmatched distant tile detection is retained',()=>{
+ const distant={...b(.8,.2,.03,.08),source:'tile',clipped:false};
+ assert.deepEqual(suppress([distant]),[distant]);
+});
