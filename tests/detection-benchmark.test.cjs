@@ -7,3 +7,14 @@ test('benchmark scores misses, false positives and target identity changes',asyn
  const s=score(report,labels);assert.equal(s.tp,2);assert.equal(s.fp,1);assert.equal(s.fn,1);assert.equal(s.precision,2/3);assert.equal(s.recall,2/3);assert.equal(s.continuity,1/3);assert.equal(s.identitySwitches,1);assert.equal(s.p95Ms,30);
  assert.throws(()=>score({...report,status:'canceled'},labels),/Incomplete/);
 });
+
+test('benchmark rejects cherry-picked, repeated and malformed annotations',async()=>{
+ const {score}=await import('../scripts/detection-benchmark.mjs');
+ const b={x:.1,y:.2,width:.2,height:.4,id:'a'};
+ const frames=[0,1].map(time=>({time,people:[b]}));
+ const report={status:'complete',frames:[0,1].map(time=>({time,detections:[b],tracks:[],ms:10}))};
+ assert.throws(()=>score(report,{frames:frames.slice(0,1)}),/cover every/);
+ assert.throws(()=>score(report,{frames:[frames[0],frames[0]]}),/Duplicate annotation/);
+ assert.throws(()=>score(report,{frames:[frames[0],{time:1,people:[{...b,width:2}]}]}),/Invalid frame/);
+ assert.throws(()=>score(report,{frames:[frames[0],{time:1,people:[b,b]}]}),/duplicate annotation identity/);
+});
