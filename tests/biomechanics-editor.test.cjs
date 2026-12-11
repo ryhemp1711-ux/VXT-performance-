@@ -2,7 +2,7 @@
 // These do not verify video decoding, pointer layout, or real pose inference.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const B=require('../preview/biomechanics/biomechanics-model.js');
-function editor(tracker){
+function editor(tracker,experimental){
  const captures=[];
  class Element {
   constructor(){this.style={};this.value='';this.handlers={};this.hidden=false;this.disabled=false;this.checked=false;this.textContent='';this.options=[];}
@@ -27,8 +27,8 @@ function editor(tracker){
  const points=Array.from({length:33},(_,i)=>({x:.2+(i%5)*.1,y:.1+Math.floor(i/5)*.1,z:0,visibility:.95}));
  const requests=[],state={fail:false,poses:[points]};
  const module={FilesetResolver:{forVisionTasks:async()=>({})},PoseLandmarker:{createFromOptions:async (files,options)=>{requests.push(options);if(state.fail)throw Error('fixture download failure');return {detect:canvas=>{captures.push({kind:'detect',canvas});return {landmarks:state.poses};}};}}};
- const context={document:doc,VXTBiomechanics:B,VXTAthleteTracker:tracker,window:{},Event:class{},structuredClone,performance,setTimeout,clearTimeout,__model:module};
- let source=fs.readFileSync('preview/biomechanics/biomechanics.js','utf8');source=source.replace(/await import\('[^']+'\)/,'await Promise.resolve(__model)');vm.runInNewContext(source,context);
+ const context={document:doc,VXTBiomechanics:B,VXTAthleteTracker:tracker,window:experimental?{VXTDetectionV2Enabled:true,VXTDetectionV2:experimental}:{},Event:class{},structuredClone,performance,setTimeout,clearTimeout,__model:module};
+ let source=fs.readFileSync('preview/biomechanics/biomechanics.js','utf8');source=source.replace(/await import\('[^']+'\)/,'await Promise.resolve(__model)');source=source.replace('await import(detectionModuleURL)','await Promise.resolve()');vm.runInNewContext(source,context);
  return {el,api:context.window.VXTBiomechanicsEditor,state,requests,captures};
 }
 test('box drawing, model choice, saving and restore preserve the selected source area',async()=>{
@@ -246,4 +246,43 @@ test('cancellation during tracking never installs a partial path or changes mark
  await e.el('bio-pick-athlete').fire('click');await e.el('bio-box-canvas').fire('pointerdown',{clientX:20,clientY:40});
  assert.equal(e.el('video-end').value,'1.2');assert.match(e.el('bio-status').textContent,/canceled/);
  assert.equal(e.el('bio-run').disabled,false);assert.equal(e.api.getData(),undefined);
+});
+
+function v2Fixture(frames){
+ const T=require('../preview/biomechanics/athlete-detection-v2.js');let i=0;
+ return {...T,createDetector:()=>({detect:async()=>{const f=frames(i++);return f;}})};
+}
+const person=(x=.15)=>({x,y:.25,width:.12,height:.3,score:.95});
+const realGray=require('../preview/biomechanics/athlete-tracker.js');
+async function pickV2(e){await e.el('bio-pick-athlete').fire('click');await e.el('bio-box-canvas').fire('pointerdown',{clientX:20,clientY:40});}
+test('experimental tracking uses actual association and passes moving crop to pose analysis',async()=>{
+ const e=editor(realGray,v2Fixture(i=>[person(.15+i*.02),person(.7)]));e.el('video-end').value='2';e.el('bio-side-view').checked=false;
+ await pickV2(e);assert.match(e.el('bio-status').textContent,/Tracking complete/);
+ e.el('bio-side-view').checked=true;await e.el('bio-run').fire('click');e.el('bio-confirm').checked=true;
+ const data=e.api.getData();assert.equal(data.guidedPath.length,6);assert.ok(data.guidedPath.at(-1).x>data.guidedPath[0].x);B.validate(data,data);
+});
+test('experimental tracking rejects ambiguous initial tap without changing markers',async()=>{
+ const e=editor(realGray,v2Fixture(()=>[person(.15),person(.17)]));await pickV2(e);
+ assert.match(e.el('bio-status').textContent,/uniquely identify/);assert.equal(e.el('video-end').value,'1.2');assert.equal(e.el('bio-run').disabled,false);
+});
+test('experimental tracking stops at last observed sample without switching people',async()=>{
+ const e=editor(realGray,v2Fixture(i=>i<2?[person(.15+i*.02)]:[person(.7)]));e.el('video-end').value='2';await pickV2(e);
+ assert.match(e.el('bio-status').textContent,/Segment shortened/);assert.equal(Number(e.el('video-end').value),1.2);
+});
+test('experimental cancellation during detection preserves markers',async()=>{
+ let e;e=editor(realGray,v2Fixture(()=>{e.el('bio-cancel').fire('click');return [person()];}));await pickV2(e);
+ assert.match(e.el('bio-status').textContent,/canceled/);assert.equal(e.el('video-end').value,'1.2');assert.equal(e.api.getData(),undefined);
+});
+test('experimental model failure is reported and unlocks controls',async()=>{
+ const e=editor(realGray,v2Fixture(()=>{throw Error('fixture model failure');}));await pickV2(e);
+ assert.match(e.el('bio-status').textContent,/fixture model failure/);assert.equal(e.el('bio-run').disabled,false);
+});
+
+test('experimental minimum duration accepts exactly 200 ms but rejects shorter segments',async()=>{
+ for(const [end,expected] of [['1.2',true],['1.199',false]]){
+  let calls=0;const e=editor(realGray,v2Fixture(()=>{calls++;return [person()];}));
+  e.el('video-end').value=end;await pickV2(e);
+  if(expected){assert.ok(calls>=2);assert.match(e.el('bio-status').textContent,/Tracking complete/);}
+  else{assert.equal(calls,0);assert.match(e.el('bio-status').textContent,/Choose an earlier frame/);}
+ }
 });
