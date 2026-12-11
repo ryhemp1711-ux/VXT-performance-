@@ -18,3 +18,12 @@ test('benchmark rejects cherry-picked, repeated and malformed annotations',async
  assert.throws(()=>score(report,{frames:[frames[0],{time:1,people:[{...b,width:2}]}]}),/Invalid frame/);
  assert.throws(()=>score(report,{frames:[frames[0],{time:1,people:[b,b]}]}),/duplicate annotation identity/);
 });
+
+test('benchmark matches both people when greedy overlap would miss one',async()=>{
+ const {score}=await import('../scripts/detection-benchmark.mjs');
+ const b=x=>({x,y:.2,width:.3,height:.4});
+ const people=[{...b(.2),id:'a'},{...b(.32),id:'b'}];
+ const detections=[b(.24),b(.12)];
+ const result=score({status:'complete',frames:[{time:0,detections,tracks:[],ms:10}]},{frames:[{time:0,people}]});
+ assert.equal(result.tp,2);assert.equal(result.fp,0);assert.equal(result.fn,0);
+});
